@@ -1,5 +1,5 @@
 @testitem "_dilate_by_row_runs" begin
-    import Images: centered, dilate, strel_box, strel_diamond
+    import Images: OffsetArray, centered, dilate, strel_box, strel_diamond
     import Random: Xoshiro
 
     dilate_by_row_runs(A, se) = IceFloeTracker.Morphology._dilate_by_row_runs(A, se)
@@ -100,6 +100,12 @@
     )
         A = touching_borders(sz)
         @test outcome(dilate_by_row_runs, A, octagon) == outcome(dilate, A, octagon)
+    end
+
+    @testset "offset-indexed image" begin
+        A = OffsetArray(touching_borders((60, 70)), -29:30, -34:35)
+        # dilate keeps the offset axes; the values are compared position by position.
+        @test dilate_by_row_runs(A, disk) == parent(dilate(A, disk))
     end
 
     @testset "empty and full images" begin
