@@ -1,5 +1,5 @@
 @testitem "_dilate_by_row_runs" begin
-    import Images: centered, dilate, strel_box
+    import Images: centered, dilate, strel_box, strel_diamond
     import Random: Xoshiro
 
     dilate_by_row_runs(A, se) = IceFloeTracker.Morphology._dilate_by_row_runs(A, se)
@@ -25,6 +25,17 @@
         0 0 0
         0 0 0
     ])
+    # dilate does not follow the mask of a diamond with unequal radii.
+    diamond = strel_diamond((3, 7))
+    # The run in row -2 lies two columns left of the center, so near the left edge of the
+    # image it covers no column at all.
+    far_run = centered(Bool[
+        1 0 0 0 0
+        0 0 1 0 0
+        0 0 0 0 0
+        0 0 0 0 0
+        0 0 0 0 0
+    ])
 
     # A few scattered pixels, so that even the octagon leaves part of the image false.
     scattered(sz) = rand(Xoshiro(1), sz...) .< 0.0002
@@ -34,11 +45,10 @@
         return A
     end
 
-    # The type of the exception `f(args...)` throws, or `nothing` if it returns.
-    function exception_type(f, args...)
+    # What `f(args...)` returns, or the type of the exception it throws.
+    function outcome(f, args...)
         try
-            f(args...)
-            return nothing
+            return f(args...)
         catch e
             return typeof(e)
         end
@@ -50,6 +60,7 @@
         ("box", box),
         ("asymmetric element", asymmetric),
         ("gapped element", gapped),
+        ("element with a run away from the center", far_run),
     )
         # 60 x 70 is smaller than the octagon and the disk but larger than half of them.
         images = (
@@ -66,19 +77,33 @@
         end
     end
 
+    @testset "matches dilate for a diamond with unequal radii" begin
+        for A in (scattered((150, 211)), touching_borders((150, 211)))
+            @test dilate_by_row_runs(A, diamond) == dilate(A, diamond)
+        end
+    end
+
     @testset "throws as dilate does for elements it rejects" begin
         small = falses(10, 10)
         small[5, 5] = true
         larger_than_image = octagon
         even_sized = centered(trues(2, 2))
         for se in (larger_than_image, even_sized)
-            expected = exception_type(dilate, small, se)
-            @test exception_type(dilate_by_row_runs, small, se) == expected
+            @test outcome(dilate_by_row_runs, small, se) == outcome(dilate, small, se)
         end
     end
 
+    # dilate throws when a side of the image is at most half of the element (49 for the
+    # octagon) and works from one pixel more.
+    @testset "image sizes around half of the octagon: $sz" for sz in (
+        (49, 200), (50, 200), (200, 49), (200, 50)
+    )
+        A = touching_borders(sz)
+        @test outcome(dilate_by_row_runs, A, octagon) == outcome(dilate, A, octagon)
+    end
+
     @testset "empty and full images" begin
-        for A in (falses(40, 60), trues(40, 60))
+        for A in (falses(60, 70), trues(60, 70))
             @test dilate_by_row_runs(A, octagon) == dilate(A, octagon)
         end
     end
