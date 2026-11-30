@@ -16,6 +16,7 @@ import Images:
     zeroarray,
     opening,
     mreconstruct,
+    dilate,
     imfill
 
 abstract type AbstractCloudMaskAlgorithm end
