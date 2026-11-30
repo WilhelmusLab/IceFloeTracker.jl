@@ -15,7 +15,8 @@ to its number of elements. Otherwise, and for the cases listed in `_left_to_dila
 back to `dilate`.
 
 # Arguments
-- `A`: binary image with 1-based indices
+- `A`: binary image. The result has 1-based indices; on the fallback to `dilate`, `A`
+  must have 1-based indices too.
 - `se`: structuring element whose axes are offsets from its center, e.g. from `centered`
 
 # References
@@ -71,7 +72,8 @@ end
 """
     _row_prefix_counts(A)
 
-Matrix `counts` of size `(M, N + 1)` such that `counts[i, j + 1] == count(A[i, 1:j])`.
+Matrix `counts` of size `(M, N + 1)` such that `counts[i, j + 1]` is the number of `true`
+values among the first `j` entries of the `i`-th row of `A`, for any indices of `A`.
 """
 function _row_prefix_counts(A::AbstractMatrix{Bool})
     M, N = size(A)
