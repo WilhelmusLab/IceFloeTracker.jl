@@ -76,8 +76,8 @@ Matrix `counts` of size `(M, N + 1)` such that `counts[i, j + 1] == count(A[i, 1
 function _row_prefix_counts(A::AbstractMatrix{Bool})
     M, N = size(A)
     counts = zeros(_count_type(N), M, N + 1)
-    for j in 1:N, i in 1:M
-        counts[i, j + 1] = counts[i, j] + A[i, j]
+    for (j, aj) in enumerate(axes(A, 2)), (i, ai) in enumerate(axes(A, 1))
+        counts[i, j + 1] = counts[i, j] + A[ai, aj]
     end
     return counts
 end
