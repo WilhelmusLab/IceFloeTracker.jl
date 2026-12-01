@@ -61,15 +61,9 @@ function dist_morph_split(
         markers = opening(dist .> dist_threshold, opening_strel)
         markers .= .!imfill(.!markers, (0, max_hole_fill))
         labeled_markers = label_components(markers)
-        # maximum(labeled_markers) == 0 && break
-
         labels = filter(r -> r != 0, unique(labeled_markers))
         indices = component_indices(labeled_markers)
 
-        # check 1: Remove components with no intersection with the layer below
-        # (each check gets its own list: reassigning one name captured by the
-        # `filter!` closure would box it; see
-        # https://docs.julialang.org/en/v1/manual/performance-tips/#man-performance-captured)
         nonoverlapping = _nonoverlapping_labels(levels[dist_threshold - 1], indices, labels)
         _remove_labels!(labeled_markers, indices, nonoverlapping)
         filter!(r -> r ∉ nonoverlapping, labels)
