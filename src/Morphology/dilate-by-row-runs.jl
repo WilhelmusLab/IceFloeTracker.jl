@@ -34,7 +34,7 @@ function _dilate_by_row_runs(A::AbstractMatrix{Bool}, se::AbstractMatrix{Bool}):
     for (dy, lo, hi) in runs
         _dilate_row_run!(out, counts, dy, lo, hi)
     end
-    return BitMatrix(out)
+    return out
 end
 
 """
