@@ -102,6 +102,14 @@
         @test outcome(dilate_by_row_runs, A, octagon) == outcome(dilate, A, octagon)
     end
 
+    @testset "box with a radius larger than its array" begin
+        # A 3 x 3 array, but dilate uses the radius: a 5 x 5 box.
+        wide_box = strel_box((3, 3); r=2)
+        for A in (scattered((150, 211)), touching_borders((150, 211)))
+            @test dilate_by_row_runs(A, wide_box) == dilate(A, wide_box)
+        end
+    end
+
     @testset "offset-indexed image" begin
         A = OffsetArray(touching_borders((60, 70)), -29:30, -34:35)
         # dilate keeps the offset axes; the values are compared position by position.
