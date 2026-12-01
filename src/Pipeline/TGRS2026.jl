@@ -240,11 +240,9 @@ The coastal buffer mask is used to identify potential landfast ice segments.
     min_ocean_pixel_count = 5000
     preprocessing_algorithm::IceFloePreprocessingAlgorithm = Preprocess()
     classification_algorithm::IceFloeClassificationAlgorithm = Classify()
-    binarization_params = (
-        k=4,
-        window_size=399, 
-        percentage=0,
-        )
+    kmeans_binarization_params = (k=4, maxiter=50, random_seed=19)
+    adaptive_binarization_params = (window_size=399, percentage=0)
+    binary_cleanup_params = (erosion_strel=strel_box((3, 3)), init_max_fill=50, conditional_max_fill=100)
     floe_splitting_params = [
         (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_diamond((3, 3))),
         (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_box((3, 3))),
@@ -298,29 +296,20 @@ function (s::Segment)(
     )
 
     @info "Detect Floes"
-    # The binarization methods 
-    # TODO: Add params for the two binarization methods.
-    # The cluster detection algorithm just needs to produce a binary image
-    # Here, we supply the binary image using the bright ice mask from the 
-    # classification algorithm. The cluster selection algorithm can then just
-    # be the identity.
     kmeans_binarized_image = kmeans_binarization(
-        preproc_gray, masks["bright_ice"], filtered_tiles;
-        cluster_selection_algorithm = r -> r
+        preproc_gray, masks, filtered_tiles;
+        cluster_selection_algorithm = r -> r["bright_ice"], # Selects the bright ice mask for cluster selection
+        s.kmeans_binarization_params...
     ) .> 0
-    kmeans_binarized_image = clean_binary_floes(kmeans_binarized_image,
-        masks;
-        erosion_strel=strel_box((3, 3)),
-        init_max_fill=100,
-        conditional_max_fill=500
+    kmeans_binarized_image = clean_binary_floes(
+        kmeans_binarized_image, masks; s.binary_cleanup_params...
     )
     
-    adaptive_binarized_image = binarize(preproc_gray, AdaptiveThreshold(;window_size=399, percentage=0)) .> 0
-    adaptive_binarized_image = clean_binary_floes(adaptive_binarized_image,
-        masks;
-        erosion_strel=strel_box((3, 3)),
-        init_max_fill=100,
-        conditional_max_fill=500
+    adaptive_binarized_image = binarize(
+        preproc_gray, AdaptiveThreshold(; s.adaptive_binarization_params...)
+    ) .> 0
+    adaptive_binarized_image = clean_binary_floes(
+        adaptive_binarized_image, masks; s.binary_cleanup_params...
     )
 
     # Alternatively: Same settings, but multiple binarizations
