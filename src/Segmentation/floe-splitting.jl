@@ -40,7 +40,7 @@ After traversing the pyramid, relabel matrix, and remove any objects smaller tha
 
 """
 function dist_morph_split(
-    binary_floes::BitMatrix;
+    binary_floes;
     min_floe_size::Int64=64,
     max_hole_fill::Int64=2000,
     max_depth::Int64=25,
@@ -48,6 +48,7 @@ function dist_morph_split(
     max_expand::Int64=3,
     opening_strel=strel_disk(3),
 )::Matrix{Int64}
+    binary_floes = reinterpret(Bool, binary_floes)
     dist = distance_transform(feature_transform(.!binary_floes))
     # Initialize level 0, exit early if opening removes all potential floes
     markers = opening(dist .> 0, opening_strel)
@@ -100,6 +101,8 @@ function dist_morph_split(
         end
     end
     remove_small_segments!(final_labels, min_floe_size)
+
+    # check fraction of segment containing original data -- imfill can mess things up
     return label_components(final_labels)
 end
 

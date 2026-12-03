@@ -243,19 +243,19 @@ The coastal buffer mask is used to identify potential landfast ice segments.
     kmeans_binarization_params = (k=4, maxiter=50, random_seed=19)
     adaptive_binarization_params = (window_size=399, percentage=0)
     binary_cleanup_params = (erosion_strel=strel_box((3, 3)), init_max_fill=50, conditional_max_fill=100)
-    floe_splitting_params = [
-        (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_diamond((3, 3))),
-        (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_box((3, 3))),
-    ]
+    floe_splitting_params = (
+        max_hole_fill=1500, 
+        max_depth=15, 
+        max_depth_ratio=0.7, 
+        max_expand=2, 
+        opening_strel=strel_diamond((3, 3))
+    )
     floe_merging_params = (
         minimum_floe_size=64,
         maximum_floe_size=90e3,
-        tol_area_fraction=0.05,
-        comp_properties=[
-            :label, :area, :row_centroid, :col_centroid,
-            :max_col, :max_row, :min_col, :min_row, :probability
-        ],
-        minimum_probability=0,
+        tol_area_fraction=0.01,
+        max_coast_mask_fraction=0.01,
+        minimum_probability=-1,
     )
 end
 
@@ -313,10 +313,10 @@ function (s::Segment)(
     )
 
     # Alternatively: Same settings, but multiple binarizations
-    candidate_splits = [
-        [dist_morph_split(kmeans_binarized_image; pset...) for pset in s.floe_splitting_params]...,
-        [dist_morph_split(adaptive_binarized_image; pset...) for pset in s.floe_splitting_params]...,
-    ]
+    candidate_splits = dist_morph_split.(
+        [kmeans_binarized_image, 
+         adaptive_binarized_image]; s.floe_splitting_params...
+    )
 
     @info "Joining segmentation results"
     final_floes = sequential_merge_floes(candidate_splits, falsecolor_image, masks; s.floe_merging_params...)
@@ -499,135 +499,145 @@ function clean_binary_floes(
     return out
 end
 
-# """
-#     compare_objects(
-#         df1, df2, labels1, labels2;
-#         indices1=component_indices(labels1),
-#         indices2=component_indices(labels2),
-#         comp_properties=[
-#             :label, :area, :row_centroid, :col_centroid,
-#             :max_col, :max_row, :min_col, :min_row, :probability
-#         ],
-#         tol_area_fraction=0.05,
-#     )
+"""
+    sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
+        comp_properties=[
+            :label, :area, :row_centroid, :col_centroid,
+            :max_col, :max_row, :min_col, :min_row, :probability
+        ],
+        tol_area_fraction=0.05,
+    )
 
-# Produce a dataframe comparing objects in a pair of labeled images, including 
-# all paired labels between labels1 and labels2 with area overlap greater than
-# `tol_area_fraction` relative to either label. Additionally computes the distance between centroids, area overlap, and fractional area overlap.
+Sequentially compare the images in `labeled_imgs` using the `compare_objects` 
+function. Use the area-weighted average of object probabilities within clusters of 
+mutually overlapping objects to select objects to keep--winner take all. Returns a
+single labeled image.
+"""
+function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
+    properties=[:label, :area, :perimeter, :bbox,
+        :centroid, :convex_area, :major_axis_length,
+        :minor_axis_length, :orientation,
+        :circularity, :solidity],
+    minimum_floe_size=100,
+    maximum_floe_size=90e3,
+    max_coast_mask_fraction=0.01,
+    tol_area_fraction=0.01,
+    minimum_probability=0.01,
+)
+    n = length(labeled_imgs)
+    (n == 1) && return (labeled_imgs[1])
 
-# Inputs:
-#     - `df1` = region properties dataframe from labels1
-#     - `df2` = region properties dataframe from labels2
-#     - `labels1` = labeled image (Matrix{Int64})
-#     - `labels2` = labeled image (Matrix{Int64})
-#     - `indices1=component_indices(labels1)` = Indices map, option to reuse from earlier in processing 
-#     - `comp_properties=[
-#             :label, :area, :row_centroid, :col_centroid,
-#             :max_col, :max_row, :min_col, :min_row, :probability
-#         ]` = Columns in df1 and df2 to include in comparison
-#     - `tol_area_fraction=0.05`= Minimum area fraction to include in comparison
-# """
-# function compare_objects(
-#     df1::DataFrame,
-#     df2::DataFrame,
-#     labels1::Matrix{Int64},
-#     labels2::Matrix{Int64}; # Should this be keyword or no?
-#     indices1=component_indices(labels1),
-#     comp_properties=[
-#         :label, :area, :row_centroid, :col_centroid,
-#         :max_col, :max_row, :min_col, :min_row, :probability
-#     ],
-#     tol_area_fraction=0.05, # TODO: decide whether we should filter probability here
-# )::DataFrame
+    # Initialize with the first image
+    init_img = copy(labeled_imgs[1])
+    init_indices = component_indices(init_img)
 
-#     # Get list of labels in 1 with nonzero intersection
-#     no_overlaps1 = _nonoverlapping_labels(labels2, indices1, df1.label)
-#     overlaps1 = setdiff(df1.label, no_overlaps1)
+    df1 = extended_regionprops_table(
+        init_img, falsecolor_image, masks;
+        properties=properties,
+    )
+
+    drop_segments(a, r, c) = 
+        (r < minimum_probability) || 
+        (a < minimum_floe_size) || (maximum_floe_size < a) ||
+        (c > max_coast_mask_fraction)
+    # remove_labels = subset(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments)).label
+    # _remove_labels!(init_img, init_indices, remove_labels)
+    # subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
+    subset!(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments))
     
-#     # Make list of intersections from 1 to 2
-#     s1_label_list = []
-#     s2_label_list = []
-#     for r in overlaps1
-#         # Make sure the label lists are just labels in the dataframes
-#         for s in filter(r -> r != 0, unique(labels2[indices1[r]]))
-#             if s in df2.label # Note: Shouldn't need this catch; likely an issue upstream lead to labels2 retaining labels dropped from df2
-#                 push!(s1_label_list, r)
-#                 push!(s2_label_list, s)
-#             end
-#         end
-#     end
 
-#     # Generate joint dataframe
-#     df_comp1 = rename(df1[:, comp_properties],
-#         Dict(p => Symbol("s1_", p) for p in comp_properties))
-#     df_comp2 = rename(df2[:, comp_properties],
-#         Dict(p => Symbol("s2_", p) for p in comp_properties))
-#     df_dict1 = Dict(row.s1_label => row for row in eachrow(df_comp1))
-#     df_dict2 = Dict(row.s2_label => row for row in eachrow(df_comp2))
+    for i in 2:n
+        comp_img = copy(labeled_imgs[i])
+        comp_indices = component_indices(comp_img)
 
-#     df_comp = if isempty(s1_label_list)
-#          hcat(df_comp1[1:0, :], df_comp2[1:0, :])
-#     else
-#         hcat(
-#             DataFrame([df_dict1[l] for l in s1_label_list]),
-#             DataFrame([df_dict2[l] for l in s2_label_list]),
-#         )
-#     end
+        df2 = extended_regionprops_table(
+            comp_img, falsecolor_image, masks
+        )
+        subset!(df2, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments))
+        # remove_labels = subset(df2, [:area, :probability] => ByRow(drop_segments)).label
+        # _remove_labels!(comp_img, comp_indices, remove_labels)
+        # subset!(df2, :label => ByRow(l -> l ∉ remove_labels))
 
-#     # Compute overlap metrics
-#     transform!(df_comp,
-#         [:s1_row_centroid, :s2_row_centroid,
-#             :s1_col_centroid, :s2_col_centroid] =>
-#             ByRow((r1, r2, c1, c2) -> sqrt((r1 - r2)^2 + (c1 - c2)^2)) =>
-#                 :s1_s2_dist
-#     )
+        df_comp = objectwise_comparison(
+            df1, df2,
+            init_img, comp_img;
+            minimum_area_fraction=tol_area_fraction
+        )
+        df_comp[:, :cluster] .= df_comp[:, :label1]
+        df_comp[:, :select_cluster2] .= false
 
-#     transform!(df_comp,
-#         [:s1_label, :s2_label,
-#             :s1_min_row, :s1_max_row, :s1_min_col, :s1_max_col] =>
-#             ByRow((l1, l2, rmin, rmax, cmin, cmax) ->
-#                 sum(
-#                     (labels1[rmin:rmax, cmin:cmax] .== l1) .&&
-#                         (labels2[rmin:rmax, cmin:cmax] .== l2)
-#                 )
-#             ) =>
-#                 :s1_s2_area_overlap
-#     )
+        if nrow(df_comp) > 0
 
-#     transform!(df_comp,
-#         [:s1_s2_area_overlap, :s1_area] => ByRow((a0, a1) -> a0/a1) =>
-#             :s1_area_fraction
-#     )
+            # Identify clusters of mutually overlapping objects
+            
+            n0 = 0
+            n1 = 1
+            while n0 != n1
+                n0 = length(unique(df_comp[:, :cluster]))
+                transform!(groupby(df_comp, :label1), [:cluster] => (r -> minimum(r)) => :cluster)
+                transform!(groupby(df_comp, :label2), [:cluster] => (r -> minimum(r)) => :cluster)
+                n1 = length(unique(df_comp[:, :cluster]))
+            end
 
-#     transform!(df_comp,
-#         [:s1_s2_area_overlap, :s2_area] => ByRow((a0, a1) -> a0/a1) =>
-#             :s2_area_fraction
-#     )
+            # Compute area-weighted probability within clusters
+            cluster_scores = combine(groupby(df_comp, :cluster),
+                [:area1, :probability1] => ((a, p) -> sum(p .* a ./ sum(a))) => :weighted_probability1,
+                [:area2, :probability2] => ((a, p) -> sum(p .* a ./ sum(a))) => :weighted_probability2,
+                )
+            transform!(cluster_scores,
+                [:weighted_probability1, :weighted_probability2] =>
+                    ByRow((w1, w2) -> w1 < w2) => :select_cluster2
+            )
+            cdict = Dict(r => c for (r,c) in zip(cluster_scores.cluster, cluster_scores.select_cluster2))
+            df_comp[:, :select_cluster2] .= map(r -> cdict[r], df_comp.cluster);
+        end
 
-#     subset!(df_comp, :s1_area_fraction => r -> r .> tol_area_fraction)
-#     subset!(df_comp, :s2_area_fraction => r -> r .> tol_area_fraction)
+            # Construct new labels map
+            # 1. Remove labels from img 1 if in lower-probability clusters
+        
+        remove_labels = subset(df_comp, :select_cluster2).label1
 
-#     return df_comp
-# end
+        # 2. Add labels from current image with no overlaps or with higher probability clusters
+        no_matches = setdiff(df2.label, df_comp.label2)
+        add_labels = union(no_matches, subset(df_comp, :select_cluster2).label2)
 
-# # TODO: Add to utilities
-# """
-#     _nonoverlapping_labels(other, indices, labels)
+        if (length(remove_labels) > 0) || (length(add_labels) > 0)
+            _merge_arrays!(
+                init_img, init_indices, comp_indices,
+                remove_labels, add_labels
+            )
+            
+            remove_small_segments!(init_img, minimum_floe_size)
+            init_img .= label_components(init_img)
+            init_indices = component_indices(init_img)
+            df1 = extended_regionprops_table(
+                init_img, falsecolor_image, masks
+            )
+        end
+    end
 
-# Return a list of labels in matrix `other` which have no
-# overlap with the list of labels `labels` and the corresponding
-# indices dictionary `indices`. Both `labels` and `indices` 
-# come from a second labeled indexmap to be compared with `other`.
+    init_img .= label_components(init_img)
+    return init_img
+end
 
-# """
-# function _nonoverlapping_labels(other, indices, labels)
-#     return [
-#         label for label in labels
-#                   if maximum(other[indices[label]]) == 0
-#     ]
-# end
+"""
+    _merge_arrays!(
+        output,
+        indices1,
+        indices2,
+        remove_labels,
+        add_labels
+    )
 
-# TODO: Add to utilities
+Update output by (1) removing the labels for each `L1` the list `remove_labels` by setting everything in `indices1[L1]` to 0 and then (2)
+writing `L2` into labels1 for each `L2` in `add_labels`.
+"""
+function _merge_arrays!(output, indices1, indices2, remove_labels, add_labels)
+    _remove_labels!(output, indices1, remove_labels)
+    _assign_labels!(output, indices2, add_labels;
+        offset=maximum(output))
+end
+
 """
     _assign_labels!(output, indices, labels; offset=0)
 
@@ -642,7 +652,6 @@ function _assign_labels!(output, indices, labels; offset=0)
     end
 end
 
-# TODO: Add to utilities
 """
     _remove_labels!(output, indices, remove_labels)
 
@@ -655,126 +664,6 @@ function _remove_labels!(output, indices, remove_labels)
     foreach(remove_labels) do label
         output[indices[label]] .= 0
     end
-end
-
-"""
-    sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
-        comp_properties=[
-            :label, :area, :row_centroid, :col_centroid,
-            :max_col, :max_row, :min_col, :min_row, :probability
-        ],
-        tol_area_fraction=0.05,
-    )
-
-Sequentially compare the images in `labeled_imgs` using the `compare_objects` 
-function. Use the area average of floe probabilities to compare - winner take all.
-(e.g., if S1 intersects T1 and T2, then we keep S1 if its probability is higher than
-the area-weighted average probability of T1 and T2). Returns a single labeled image.
-
-"""
-function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
-    comp_properties=[
-        :label, :area, :row_centroid, :col_centroid,
-        :max_col, :max_row, :min_col, :min_row, :probability
-    ],
-    minimum_floe_size=100,
-    maximum_floe_size=90e3,
-    tol_area_fraction=0.05,
-    minimum_probability=0.5,
-)
-    n = length(labeled_imgs)
-    (n == 1) && return (labeled_imgs[1])
-
-    # Initialize with the first image
-    init_img = copy(labeled_imgs[1])
-    init_indices = component_indices(init_img)
-
-    # TODO: Could speed up by getting minimal set of properties
-    df1 = extended_regionprops_table(
-        init_img, falsecolor_image, masks
-    )
-
-    drop_segments(a, r) = (r < minimum_probability) || (a < minimum_floe_size) || (maximum_floe_size < a)
-    remove_labels = subset(df1, [:area, :probability] => ByRow(drop_segments)).label
-    _remove_labels!(init_img, init_indices, remove_labels)
-    subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
-
-    for i in 2:n
-        comp_img = copy(labeled_imgs[i])
-        comp_indices = component_indices(comp_img)
-
-        df2 = extended_regionprops_table(
-            comp_img, falsecolor_image, masks
-        )
-        remove_labels = subset(df2, [:area, :probability] => ByRow(drop_segments)).label
-        _remove_labels!(comp_img, comp_indices, remove_labels)
-        subset!(df2, :label => ByRow(l -> l ∉ remove_labels))
-
-        df_comp = objectwise_comparison(
-            df1, df2,
-            init_img, comp_img;
-            similarity_measures = [:euclidean_distance, :includes_centroid, :shape_difference],
-            minimum_area_fraction=tol_area_fraction
-        )
-
-        # Method 1: Compare with full set of intersections
-        transform!(
-            groupby(df_comp, :label1),
-            [:area2, :probability2] =>
-                ((a, p) -> sum(p .* a ./ sum(a))) =>
-                    :weighted_probability2
-        )
-        df_sel = subset(
-            df_comp, [:probability1, :weighted_probability2] =>
-            (p1, p2) -> p1 .< p2
-        )
-
-        remove_labels = df_sel.label1
-        no_matches = setdiff(df2.label, df_comp.label2)
-        add_labels = union(df_sel.label2, no_matches)
-
-        # Get the labels from s1 which overlap the selected s2 labels and add to remove list
-        remove_labels = union(remove_labels,
-            subset(df_comp, :label2 => ByRow(r -> r ∈ add_labels)).label1
-        )
-
-        if (length(remove_labels) > 0) || (length(add_labels) > 0)
-            merge_arrays!(
-                init_img, init_indices, comp_indices,
-                remove_labels, add_labels
-            )
-
-            # TODO: Rather than re-computing information, do a drop / subset / merge step
-            df1 = extended_regionprops_table(
-                init_img, falsecolor_image, masks
-            )
-
-            init_indices = component_indices(init_img)
-        end
-    end
-
-    remove_small_segments!(init_img, minimum_floe_size)
-    remove_large_segments!(init_img, maximum_floe_size)
-    return init_img # TODO: Consider returning the final data table, too
-end
-
-# TODO: make internal
-"""
-    merge_arrays!(
-        output,
-        indices1,
-        indices2,
-        remove_labels,
-        add_labels
-    )
-
-Update output by (1) removing the labels for each `L1` the list `remove_labels` by setting everything in `indices1[L1]` to 0 and then (2)
-writing `L2` into labels1 for each `L2` in `add_labels`.
-"""
-function merge_arrays!(output, indices1, indices2, remove_labels, add_labels)
-    _remove_labels!(output, indices1, remove_labels)
-    _assign_labels!(output, indices2, add_labels;
-        offset=maximum(output))
 end
 
 
