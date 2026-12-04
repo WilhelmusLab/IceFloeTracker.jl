@@ -244,17 +244,17 @@ The coastal buffer mask is used to identify potential landfast ice segments.
     adaptive_binarization_params = (window_size=399, percentage=0)
     binary_cleanup_params = (erosion_strel=strel_box((3, 3)), init_max_fill=50, conditional_max_fill=100)
     floe_splitting_params = (
-        max_hole_fill=1500, 
+        max_hole_fill=500, 
         max_depth=15, 
-        max_depth_ratio=0.7, 
+        max_depth_ratio=0.5, 
         max_expand=2, 
-        opening_strel=strel_diamond((3, 3))
+        opening_strel=strel_box((3, 3))
     )
     floe_merging_params = (
         minimum_floe_size=64,
-        maximum_floe_size=90e3,
+        maximum_floe_size=50e4,
         tol_area_fraction=0.01,
-        max_coast_mask_fraction=0.01,
+        max_coast_mask_overlap=50,
         minimum_probability=-1,
     )
 end
@@ -519,8 +519,8 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         :minor_axis_length, :orientation,
         :circularity, :solidity],
     minimum_floe_size=100,
-    maximum_floe_size=90e3,
-    max_coast_mask_fraction=0.01,
+    maximum_floe_size=50e4,
+    max_coast_mask_overlap=50,
     tol_area_fraction=0.01,
     minimum_probability=0.01,
 )
@@ -530,20 +530,18 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     # Initialize with the first image
     init_img = copy(labeled_imgs[1])
     init_indices = component_indices(init_img)
-
+    
     df1 = extended_regionprops_table(
         init_img, falsecolor_image, masks;
         properties=properties,
     )
 
-    drop_segments(a, r, c) = 
-        (r < minimum_probability) || 
+    drop_segments(a, r, c) = (r < minimum_probability) || 
         (a < minimum_floe_size) || (maximum_floe_size < a) ||
-        (c > max_coast_mask_fraction)
-    # remove_labels = subset(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments)).label
-    # _remove_labels!(init_img, init_indices, remove_labels)
-    # subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
-    subset!(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments))
+        (a * c > max_coast_mask_overlap)
+    remove_labels = subset(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments)).label
+    _remove_labels!(init_img, init_indices, remove_labels)
+    subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
     
 
     for i in 2:n
@@ -553,10 +551,9 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         df2 = extended_regionprops_table(
             comp_img, falsecolor_image, masks
         )
-        subset!(df2, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments))
-        # remove_labels = subset(df2, [:area, :probability] => ByRow(drop_segments)).label
-        # _remove_labels!(comp_img, comp_indices, remove_labels)
-        # subset!(df2, :label => ByRow(l -> l ∉ remove_labels))
+        remove_labels = subset(df2, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments)).label
+        _remove_labels!(comp_img, comp_indices, remove_labels)
+        subset!(df2, :label => ByRow(l -> l ∉ remove_labels))
 
         df_comp = objectwise_comparison(
             df1, df2,
@@ -564,8 +561,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
             minimum_area_fraction=tol_area_fraction
         )
         df_comp[:, :cluster] .= df_comp[:, :label1]
-        df_comp[:, :select_cluster2] .= false
-
+       
         if nrow(df_comp) > 0
 
             # Identify clusters of mutually overlapping objects
@@ -580,31 +576,31 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
             end
 
             # Compute area-weighted probability within clusters
-            cluster_scores = combine(groupby(df_comp, :cluster),
-                [:area1, :probability1] => ((a, p) -> sum(p .* a ./ sum(a))) => :weighted_probability1,
-                [:area2, :probability2] => ((a, p) -> sum(p .* a ./ sum(a))) => :weighted_probability2,
-                )
+            # Note: Dropping duplicate rows first is necessary!
+            _weighted_average(a, p) = sum(p .* a) / sum(a)
+            cluster_scores = innerjoin(
+                combine(groupby(unique(df_comp, :label1), :cluster), [:area1, :probability1] => _weighted_average => :weighted_probability1),
+                combine(groupby(unique(df_comp, :label2), :cluster), [:area2, :probability2] => _weighted_average => :weighted_probability2),
+                on=:cluster
+            )
             transform!(cluster_scores,
                 [:weighted_probability1, :weighted_probability2] =>
                     ByRow((w1, w2) -> w1 < w2) => :select_cluster2
             )
-            cdict = Dict(r => c for (r,c) in zip(cluster_scores.cluster, cluster_scores.select_cluster2))
-            df_comp[:, :select_cluster2] .= map(r -> cdict[r], df_comp.cluster);
+            df_comp = outerjoin(df_comp, cluster_scores, on=:cluster)
         end
 
-            # Construct new labels map
-            # 1. Remove labels from img 1 if in lower-probability clusters
+        # Remove labels if cluster 2 is more probable
+        remove_labels1 = subset(df_comp, :select_cluster2).label1
         
-        remove_labels = subset(df_comp, :select_cluster2).label1
-
-        # 2. Add labels from current image with no overlaps or with higher probability clusters
+        # Add labels from current image with no overlaps or with higher probability clusters
         no_matches = setdiff(df2.label, df_comp.label2)
-        add_labels = union(no_matches, subset(df_comp, :select_cluster2).label2)
+        add_labels2 = union(no_matches, subset(df_comp, :select_cluster2).label2)
 
-        if (length(remove_labels) > 0) || (length(add_labels) > 0)
+        if (length(remove_labels1) > 0) || (length(add_labels2) > 0)
             _merge_arrays!(
                 init_img, init_indices, comp_indices,
-                remove_labels, add_labels
+                remove_labels1, add_labels2
             )
             
             remove_small_segments!(init_img, minimum_floe_size)

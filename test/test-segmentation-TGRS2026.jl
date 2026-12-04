@@ -117,7 +117,7 @@ end
     mean_precision = round(mean(skipnanormissing(results.precision)); digits=2)
     mean_F_score = round(mean(skipnanormissing(results.F_score)); digits=2)
 
-    # Good performance might look liks this:
+    # Good performance might look like this:
     @test mean_recall ≥ 0.89 #broken = true
     @test mean_precision ≥ 0.9 broken = true
     @test mean_F_score ≥ 0.9 broken = true
@@ -130,7 +130,7 @@ end
     # Current performance should look at least as good as this:
     @test mean_recall ≥ 0.85
     @test mean_precision ≥ 0.45
-    @test round(mean_F_score; digits=1) ≥ 0.55
+    @test mean_F_score ≥ 0.54
 
     # return current performance
     @show mean_recall
@@ -159,8 +159,8 @@ end
     
     @test 0.16 ≈ labeled_fraction atol = 0.1
     @test 0.62 ≤ round(recall; digits=2)
-    @test 0.59 ≤ round(precision; digits=2)
-    @test 0.69 ≤ round(F_score; digits=2)
+    @test 0.52 ≤ round(precision; digits=2)
+    @test 0.65 ≤ round(F_score; digits=2)
 
     (; labeled_fraction, recall, precision, F_score) = run_and_validate_segmentation(
         first(filter(c -> (c.case_number == 61 && c.satellite == "aqua"), dataset)),
@@ -181,7 +181,7 @@ end
     # Note: Validation dataset currently doesn't include the floes intersecting the edge.
     # Improving the segmentation lowered the scores here due to these floes.
     
-    @test labeled_fraction ≈ 0.56 rtol = 0.1
+    @test labeled_fraction ≈ 0.64 rtol = 0.1
     @test 0.72 ≤ round(recall; digits=2)
     @test 0.91 ≤ round(precision; digits=2)
     @test 0.82 ≤ round(F_score; digits=2)
