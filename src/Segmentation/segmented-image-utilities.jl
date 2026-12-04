@@ -1,6 +1,5 @@
 import Images:
     clearborder,
-    component_boxes,
     component_indices,
     distance_transform,
     feature_transform,
