@@ -588,27 +588,28 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
                     ByRow((w1, w2) -> w1 < w2) => :select_cluster2
             )
             df_comp = outerjoin(df_comp, cluster_scores, on=:cluster)
-        end
-
-        # Remove labels if cluster 2 is more probable
-        remove_labels1 = subset(df_comp, :select_cluster2).label1
-        
-        # Add labels from current image with no overlaps or with higher probability clusters
-        no_matches = setdiff(df2.label, df_comp.label2)
-        add_labels2 = union(no_matches, subset(df_comp, :select_cluster2).label2)
-
-        if (length(remove_labels1) > 0) || (length(add_labels2) > 0)
-            _merge_arrays!(
-                init_img, init_indices, comp_indices,
-                remove_labels1, add_labels2
-            )
             
-            remove_small_segments!(init_img, minimum_floe_size)
-            init_img .= label_components(init_img)
-            init_indices = component_indices(init_img)
-            df1 = extended_regionprops_table(
-                init_img, falsecolor_image, masks
-            )
+
+            # Remove labels if cluster 2 is more probable
+            remove_labels1 = subset(df_comp, :select_cluster2).label1
+            
+            # Add labels from current image with no overlaps or with higher probability clusters
+            no_matches = setdiff(df2.label, df_comp.label2)
+            add_labels2 = union(no_matches, subset(df_comp, :select_cluster2).label2)
+
+            if (length(remove_labels1) > 0) || (length(add_labels2) > 0)
+                _merge_arrays!(
+                    init_img, init_indices, comp_indices,
+                    remove_labels1, add_labels2
+                )
+                
+                remove_small_segments!(init_img, minimum_floe_size)
+                init_img .= label_components(init_img)
+                init_indices = component_indices(init_img)
+                df1 = extended_regionprops_table(
+                    init_img, falsecolor_image, masks
+                )
+            end
         end
     end
 
