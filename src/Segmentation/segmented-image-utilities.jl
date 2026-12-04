@@ -298,13 +298,9 @@ function fill_internal_holes!(labels;
     masks = component_floes(labels),
     indices = component_indices(labels),
 )
-    for label in filter(r -> r != 0, unique(labels))
-        current_mask = masks[label]
-        updated_mask = _fill_internal_holes(current_mask)
-        if any(updated_mask .!= current_mask)
-            labels[indices[label]] .= 0
-            labels[boxes[label]] .+= (label .* updated_mask)
-        end
+    for (label, mask) in masks
+        holes = clearborder(.!mask) .> 0
+        view(labels, boxes[label])[holes] .= label
     end
 end
 
