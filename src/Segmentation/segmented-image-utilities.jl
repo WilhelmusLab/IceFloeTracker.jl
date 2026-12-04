@@ -294,7 +294,7 @@ boxes, floe masks, and indices.
 
 """
 function fill_internal_holes!(labels; 
-    boxes = component_boxes(labels),
+    boxes = _component_boxes(labels),
     masks = component_floes(labels),
     indices = component_indices(labels),
 )
