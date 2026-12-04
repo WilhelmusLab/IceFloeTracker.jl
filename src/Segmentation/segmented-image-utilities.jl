@@ -295,7 +295,7 @@ boxes, floe masks, and indices.
 """
 function fill_internal_holes!(labels; 
     boxes = _component_boxes(labels),
-    masks = component_floes(labels),
+    masks = component_floes(labels; labels=1:maximum(labels), boxes),
 )
     for (label, mask) in masks
         holes = clearborder(.!mask) .> 0
