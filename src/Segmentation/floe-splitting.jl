@@ -104,6 +104,7 @@ function dist_morph_split(
         end
     end
     remove_small_segments!(final_labels, min_floe_size)
+    fill_internal_holes!(final_labels)
     return label_components(final_labels)
 end
 

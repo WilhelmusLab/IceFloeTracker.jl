@@ -1,12 +1,15 @@
 import Images:
-    SegmentedImage,
-    labels_map,
-    segment_labels,
-    segment_mean,
-    segment_pixel_count,
-    feature_transform,
+    clearborder,
+    component_boxes,
+    component_indices,
     distance_transform,
-    N0f8
+    feature_transform,
+    labels_map,
+    N0f8,
+    segment_labels,
+    SegmentedImage,
+    segment_mean,
+    segment_pixel_count
 
 using DataFrames
 using Random
@@ -282,3 +285,34 @@ function remove_low_contrast_segments!(labels, ref_img, min_contrast, max_fill_s
             end
     end
 end
+
+
+"""
+    fill_internal_holes!(labels; boxes, masks, indices)
+
+Fill internal holes in a labeled object. Optionally, pass pre-computed 
+boxes, floe masks, and indices.
+
+"""
+function fill_internal_holes!(labels; 
+    boxes = component_boxes(labels),
+    masks = component_floes(labels),
+    indices = component_indices(labels),
+)
+    for label in filter(r -> r != 0, unique(labels))
+        current_mask = masks[label]
+        updated_mask = _fill_internal_holes(current_mask)
+        if any(updated_mask .!= current_mask)
+            labels[indices[label]] .= 0
+            labels[boxes[label]] .+= (label .* updated_mask)
+        end
+    end
+end
+
+function _fill_internal_holes(mask)
+    init_img = copy(mask)
+    fill_img = .!init_img
+    init_img[clearborder(fill_img) .> 0] .= 1
+    return init_img
+end
+
