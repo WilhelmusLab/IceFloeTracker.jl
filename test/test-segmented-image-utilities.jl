@@ -427,11 +427,11 @@ end
 
     # Make an object with an internal hole
     test_mask = Int64.(collect(strel_disk(25)))
-    init_size = sum(test_mask)
+    init_mask = copy(test_mask)
     test_mask[20:25, 10:15] .= 0
 
     fill_internal_holes!(test_mask)
-    @test sum(test_mask) .== init_size
+    @test test_mask == init_mask
 
 end
 
