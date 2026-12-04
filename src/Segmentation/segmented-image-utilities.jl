@@ -304,10 +304,3 @@ function fill_internal_holes!(labels;
     end
 end
 
-function _fill_internal_holes(mask)
-    init_img = copy(mask)
-    fill_img = .!init_img
-    init_img[clearborder(fill_img) .> 0] .= 1
-    return init_img
-end
-
