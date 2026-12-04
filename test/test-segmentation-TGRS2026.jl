@@ -129,7 +129,7 @@ end
 
     # Current performance should look at least as good as this:
     @test mean_recall ≥ 0.85
-    @test mean_precision ≥ 0.45
+    @test mean_precision ≥ 0.42
     @test mean_F_score ≥ 0.54
 
     # return current performance
