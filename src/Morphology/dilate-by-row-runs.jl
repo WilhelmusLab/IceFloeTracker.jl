@@ -43,16 +43,18 @@ end
 Whether `dilate(A, se)` is used as it is, which is when:
 - `se` has an even size
 - `A` is no larger than half of `se` along some dimension
-- `se` is a `strel_diamond`
+- `se` is a `strel_diamond` with unequal radii
 - `se` extends beyond its array, as a `strel_box` with a radius larger than its size
 """
 function _left_to_dilate(A::AbstractMatrix{Bool}, se::AbstractMatrix{Bool})
     # Deferring these cases to dilate keeps the result and the errors identical.
-    even_sized = any(iseven, size(se)) # dilate throws
-    too_small = any(size(A) .<= size(se) .÷ 2) # dilate can throw for some extents of se
-    diamond = se isa SEDiamondArray # dilate does not follow the mask for unequal radii
-    oversized = any(strel_size(se) .> size(se)) # dilate uses the radius, not the array
-    return even_sized || too_small || diamond || oversized
+    is_even_sized = any(iseven, size(se)) # dilate throws
+    is_too_small = any(size(A) .<= size(se) .÷ 2) # dilate can throw for some extents of se
+
+    # dilate does not follow the mask of a diamond with unequal radii
+    is_stretched_diamond = se isa SEDiamondArray && !allequal(size(se))
+    is_oversized = any(strel_size(se) .> size(se)) # dilate uses the radius, not the array
+    return any((is_even_sized, is_too_small, is_stretched_diamond, is_oversized))
 end
 
 """
