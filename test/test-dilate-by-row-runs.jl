@@ -83,6 +83,15 @@
         end
     end
 
+    @testset "square diamond uses row runs and matches dilate" begin
+        left_to_dilate(A, se) = IceFloeTracker.Morphology._left_to_dilate(A, se)
+        square_diamond = strel_diamond((51, 51))
+        for A in (scattered((150, 211)), touching_borders((150, 211)))
+            @test !left_to_dilate(A, square_diamond)
+            @test dilate_by_row_runs(A, square_diamond) == dilate(A, square_diamond)
+        end
+    end
+
     @testset "throws as dilate does for elements it rejects" begin
         small = falses(10, 10)
         small[5, 5] = true
