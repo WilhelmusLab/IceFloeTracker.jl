@@ -12,6 +12,8 @@ import Images:
 
 import ..Morphology: strel_disk
 
+abstract type FloeSplittingAlgorithm end
+
 """
     dist_morph_split(
         binary_floes::BitMatrix;
@@ -38,7 +40,7 @@ After traversing the pyramid, relabel matrix, and remove any objects smaller tha
 
 """
 function dist_morph_split(
-    binary_floes::BitMatrix;
+    binary_floes::AbstractMatrix{<:Union{Bool,Gray{Bool}}};
     min_floe_size::Int64=64,
     max_hole_fill::Int64=2000,
     max_depth::Int64=25,
@@ -46,6 +48,7 @@ function dist_morph_split(
     max_expand::Int64=3,
     opening_strel=strel_disk(3),
 )::Matrix{Int64}
+    binary_floes = reinterpret(Bool, binary_floes)
     dist = distance_transform(feature_transform(.!binary_floes))
     # Initialize level 0, exit early if opening removes all potential floes
     markers = opening(dist .> 0, opening_strel)
@@ -59,15 +62,9 @@ function dist_morph_split(
         markers = opening(dist .> dist_threshold, opening_strel)
         markers .= .!imfill(.!markers, (0, max_hole_fill))
         labeled_markers = label_components(markers)
-        # maximum(labeled_markers) == 0 && break
-
         labels = filter(r -> r != 0, unique(labeled_markers))
         indices = component_indices(labeled_markers)
 
-        # check 1: Remove components with no intersection with the layer below
-        # (each check gets its own list: reassigning one name captured by the
-        # `filter!` closure would box it; see
-        # https://docs.julialang.org/en/v1/manual/performance-tips/#man-performance-captured)
         nonoverlapping = _nonoverlapping_labels(levels[dist_threshold - 1], indices, labels)
         _remove_labels!(labeled_markers, indices, nonoverlapping)
         filter!(r -> r ∉ nonoverlapping, labels)
