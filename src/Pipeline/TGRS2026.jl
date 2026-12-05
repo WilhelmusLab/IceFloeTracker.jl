@@ -65,9 +65,10 @@ import ..Tracking:
     ShapeDifferenceThresholdFilter,
     PsiSCorrelationThresholdFilter
 
-import ..Pipeline: IceFloeSegmentationAlgorithm
+import ..Pipeline: 
+    IceFloeSegmentationAlgorithm,
+    IceFloePreprocessingAlgorithm
 
-abstract type IceFloePreprocessingAlgorithm end
 abstract type IceFloeClassificationAlgorithm end
 
 """
@@ -193,7 +194,8 @@ function (c::IceFloeClassificationAlgorithm)(false_color_image, land_mask)::Matr
     classified_image[water .> 0] .= c.key["water"] # then apply the explicit masks
     classified_image[bright_ice .> 0] .= c.key["bright_ice"]
     classified_image[clouds .> 0] .= c.key["cloud"]
-
+    classified_image[land .> 0] .= c.key["land"]
+    
     return classified_image
 end
 
@@ -397,6 +399,10 @@ function extended_regionprops_table(
 
     # Return empty dataframe if no floes in image
     if nrow(props_df) == 0
+         props_df[!, :length_scale] = Float64[]
+         for k in keys(masks)
+             props_df[!, Symbol(k, "_fraction")] = Float64[]
+         end
          props_df[!, :probability] = Float64[]
          return props_df
      end
@@ -487,6 +493,7 @@ function clean_binary_floes(
 
     # 4. Use morphological closing to further limit openings
     filled .= closing(filled, erosion_strel)
+    filled .= filled .&& (masks["dark_ice"] .|| masks["bright_ice"] .|| masks["cloud"])
 
     # 5. Set any of these filled pixels to 1 in the output image.
     out[filled .> 0] .= 1
@@ -525,8 +532,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     minimum_probability=0.01,
 )
     n = length(labeled_imgs)
-    (n == 1) && return (labeled_imgs[1])
-
+    
     # Initialize with the first image
     init_img = copy(labeled_imgs[1])
     init_indices = component_indices(init_img)
@@ -568,11 +574,11 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
             
             n0 = 0
             n1 = 1
-            while n0 != n1
-                n0 = length(unique(df_comp[:, :cluster]))
+            while true
+                previous_clusters = copy(df_comp[:, :cluster])
                 transform!(groupby(df_comp, :label1), [:cluster] => (r -> minimum(r)) => :cluster)
                 transform!(groupby(df_comp, :label2), [:cluster] => (r -> minimum(r)) => :cluster)
-                n1 = length(unique(df_comp[:, :cluster]))
+                (df_comp[:, :cluster] == previous_clusters) && break
             end
 
             # Compute area-weighted probability within clusters
@@ -608,6 +614,16 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
                 init_indices = component_indices(init_img)
                 df1 = extended_regionprops_table(
                     init_img, falsecolor_image, masks
+                )
+            end
+        else
+            _merge_arrays!(init_img, init_indices, comp_indices, Int64[], df2.label)
+            remove_small_segments!(init_img, minimum_floe_size)
+            init_img .= label_components(init_img)
+            init_indices = component_indices(init_img)
+            if i < n
+                df1 = extended_regionprops_table(
+                     init_img, falsecolor_image, masks; properties=properties
                 )
             end
         end
@@ -769,5 +785,4 @@ function Track(;
         filter_function, matching_function, minimum_area, maximum_area, maximum_time_step
     )
 end
-
 end
