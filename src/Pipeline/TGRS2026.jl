@@ -194,7 +194,7 @@ function (c::IceFloeClassificationAlgorithm)(false_color_image, land_mask)::Matr
     classified_image[water .> 0] .= c.key["water"] # then apply the explicit masks
     classified_image[bright_ice .> 0] .= c.key["bright_ice"]
     classified_image[clouds .> 0] .= c.key["cloud"]
-    classified_image[land .> 0] .= c.key["land"]
+    classified_image[land_mask .> 0] .= c.key["land"]
     
     return classified_image
 end
@@ -329,19 +329,28 @@ function (s::Segment)(
     # Return the original truecolor image, segmented
     segments_tc = SegmentedImage(truecolor_image, final_floes)
     segments_fc = SegmentedImage(falsecolor_image, final_floes)
+    
 
     if !isnothing(intermediate_results_callback)
-        colorview_random = view_seg_random(segments_tc)
+        colorview_random = n0f8.(view_seg_random(segments_tc))
         segment_mean_truecolor = n0f8.(view_seg(segments_tc))
         segment_mean_falsecolor = n0f8.(view_seg(segments_fc))
+        classified = colorize_classification(classified_image;
+            color_map=Dict(
+                 classifier.key["land"] => RGB(0),
+                 classifier.key["water"] => RGB(0.018, 0.49, 0.64),
+                 classifier.key["dark_ice"] => RGB(0.278, 0.654, 0.82),
+                 classifier.key["bright_ice"] => RGB(1),
+                 classifier.key["cloud"] => RGB(0.84, 0.73, 0.94),
+             ))
         intermediate_results_callback(;
             truecolor,
             falsecolor,
             coastal_buffer_mask = Gray.(masks["coastal_buffer_mask"]),
             cloud_mask = Gray.(masks["cloud"]),
             ice_mask = Gray.(masks["bright_ice"]),
-            preprocessed = preproc_gray,
-            classified = n0f8.(colorize_classification(classified_image)),
+            preprocessed = n0f8.(preproc_gray),
+            classified = n0f8.(classified),
             kmeans_binarized = kmeans_binarized_image .> 0,
             adaptive_binarized = adaptive_binarized_image .> 0,
             final_floes = colorview_random,
