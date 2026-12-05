@@ -421,6 +421,20 @@ end
 
 end
 
+@testitem "fill-holes" begin
+    import IceFloeTracker: strel_disk
+    import IceFloeTracker.Segmentation: fill_internal_holes!
+
+    # Make an object with an internal hole
+    test_mask = Int64.(collect(strel_disk(25)))
+    init_mask = copy(test_mask)
+    test_mask[20:25, 10:15] .= 0
+
+    fill_internal_holes!(test_mask)
+    @test test_mask == init_mask
+
+end
+
 
 @testitem "split-floes" begin
     import IceFloeTracker: Watkins2026Dataset, dist_morph_split
