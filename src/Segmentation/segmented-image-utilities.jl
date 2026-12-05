@@ -287,10 +287,10 @@ end
 
 
 """
-    fill_internal_holes!(labels; boxes, masks, indices)
+    fill_internal_holes!(labels; boxes, masks)
 
 Fill internal holes in a labeled object. Optionally, pass pre-computed 
-boxes, floe masks, and indices.
+boxes, floe masks.
 
 """
 function fill_internal_holes!(labels; 
