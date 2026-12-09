@@ -52,15 +52,6 @@ end
     import IceFloeTracker.Data: _get_file
     import Downloads: RequestError
 
-    function thrown(f)
-        try
-            f()
-            return nothing
-        catch e
-            return e
-        end
-    end
-
     source_dir = mktempdir()
     cache_dir = mktempdir()
     source = joinpath(source_dir, "present.txt")
@@ -70,8 +61,7 @@ end
 
     @testset "missing source" begin
         target = joinpath(cache_dir, "missing", "file.txt")
-        error = thrown(() -> _get_file(missing_url, target))
-        @test error isa RequestError
+        @test_throws RequestError _get_file(missing_url, target)
         @test !isfile(target)
         @test isempty(readdir(dirname(target)))
     end
