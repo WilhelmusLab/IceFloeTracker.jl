@@ -3,6 +3,7 @@ export AbstractLoader, GitHubLoader
 abstract type AbstractLoader end
 
 import Downloads: download
+import Base.Filesystem: rename
 
 @kwdef struct GitHubLoader <: AbstractLoader
     url::AbstractString
@@ -22,9 +23,10 @@ function _get_file(file_url::AbstractString, file_path::AbstractString)::Abstrac
     isfile(file_path) && return file_path
     mkpath(dirname(file_path))
     # Download under a temporary name in the same directory, then rename, so the cache
-    # path only ever holds a complete file. `force`: another process may have finished first.
+    # path only ever holds a complete file. rename replaces a file another process just
+    # wrote, and refuses to replace a directory.
     partial_path = tempname(dirname(file_path))
     download(file_url, partial_path)
-    mv(partial_path, file_path; force=true)
+    rename(partial_path, file_path)
     return file_path
 end
