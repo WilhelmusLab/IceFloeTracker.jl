@@ -1,6 +1,6 @@
 import ..ImageUtils: binarize_mask
-import ..Morphology: _generate_se!
-import Images: Gray, dilate, imfill
+import ..Morphology: _generate_se!, _dilate_by_row_runs
+import Images: Gray, imfill
 import OffsetArrays: centered
 
 """
@@ -66,7 +66,7 @@ function create_coastal_buffer_mask(
     fill_max_pixels::Int=2000,
 )::Matrix{Bool}
     centered_structuring_element = centered(structuring_element)
-    mask_unfilled = dilate(landmask, centered_structuring_element)
+    mask_unfilled = _dilate_by_row_runs(landmask, centered_structuring_element)
     mask_filled = .!imfill(.!mask_unfilled, (fill_min_pixels, fill_max_pixels))
     return mask_filled
 end
