@@ -238,10 +238,10 @@ function (s::Segment)(
 
     # 2. Intermediate images - apply coastal buffer and cloud mask
     joint_mask = coastal_buffer_mask .|| cloud_mask
-    tc_landmasked = apply_landmask(truecolor_image, coastal_buffer_mask)
-    fc_landmasked = apply_landmask(falsecolor_image, coastal_buffer_mask)
-    tc_masked = apply_cloudmask(tc_landmasked, cloud_mask)
-    fc_masked = apply_cloudmask(fc_landmasked, cloud_mask)
+    tc_masked = apply_landmask(truecolor_image, coastal_buffer_mask)
+    fc_masked = apply_landmask(falsecolor_image, coastal_buffer_mask)
+    apply_cloudmask!(tc_masked, cloud_mask)
+    apply_cloudmask!(fc_masked, cloud_mask)
 
     # First check for sufficient non-land and non-cloud pixels
     filtered_tiles = filter(
