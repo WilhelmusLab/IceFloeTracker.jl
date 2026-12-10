@@ -238,8 +238,10 @@ function (s::Segment)(
 
     # 2. Intermediate images - apply coastal buffer and cloud mask
     joint_mask = coastal_buffer_mask .|| cloud_mask
-    tc_masked = apply_landmask(truecolor_image, joint_mask)
-    fc_masked = apply_landmask(falsecolor_image, joint_mask)
+    tc_landmasked = apply_landmask(truecolor_image, coastal_buffer_mask)
+    fc_landmasked = apply_landmask(falsecolor_image, coastal_buffer_mask)
+    tc_masked = apply_cloudmask(tc_landmasked, cloud_mask)
+    fc_masked = apply_cloudmask(fc_landmasked, cloud_mask)
 
     # First check for sufficient non-land and non-cloud pixels
     filtered_tiles = filter(
@@ -272,7 +274,7 @@ function (s::Segment)(
 
     # We also don't want to include artificially brightened regions, so
     # we mask things that have already been classified as water.
-    apply_landmask!(adaptive_result, .!(prelim_ice_mask .|| cloud_mask))
+    adaptive_result[.!(prelim_ice_mask .|| cloud_mask)] .= false
 
     @info "Splitting floes"
     clean_split_label =
