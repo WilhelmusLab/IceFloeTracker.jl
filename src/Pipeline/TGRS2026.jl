@@ -272,7 +272,7 @@ function (s::Segment)(
     coastal_buffer_mask = reinterpret(Bool, coastal_buffer_mask)
     landmask = reinterpret(Bool, landmask)
 
-    # n, m = size(truecolor_image) TODO: warn if the tile size ends up smaller than 400 px
+    #TODO: warn if the tile size ends up smaller than 400 px
     tiles = get_tiles(truecolor; s.tile_settings...)
 
     @info "Preprocess"
@@ -627,6 +627,8 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         end
     end
 
+    init_img .= label_components(init_img)
+    remove_small_segments!(init_img, minimum_floe_size)
     init_img .= label_components(init_img)
     return init_img
 end
