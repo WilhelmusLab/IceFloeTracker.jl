@@ -44,7 +44,6 @@ end
     )
     gray_imgs = tc_imgs .|> r -> Gray.(r)
     
-    @show typeof(preprocess.(gray_imgs, land_masks)[1]) 
     @test typeof(preprocess.(gray_imgs, land_masks)[1]) ==  Matrix{Gray{N0f8}}
 
     # Accepts alternate histogram?

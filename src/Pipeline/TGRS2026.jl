@@ -15,8 +15,7 @@ module TGRS2026
 using Images
 using DataFrames
 import Dates: Day
-import Peaks: findmaxima
-import StatsBase: kurtosis, skewness, mean, std
+import StatsBase: mean
 
 import ..Filtering:
     ContrastLimitedAdaptiveHistogramEqualization,
@@ -38,25 +37,18 @@ import ..Preprocessing:
 import ..Segmentation:
     objectwise_comparison,
     dist_morph_split,
-    expand_labels,
     ExternalBoundary,
-    kmeans_segmentation,
     kmeans_binarization,
     IceDetectionBrightnessMidpoint,
-    IceDetectionBrightnessPeaksMODIS721,
     PolygonConvexArea,
     regionprops_table,
     remove_small_segments!,
-    remove_large_segments!,
-    segment_mean_map,
-    stitch_clusters,
     view_seg,
     view_seg_random
 
 import ..Tracking:
     ChainedFilterFunction,
     DistanceThresholdFilter,
-    euclidean_distance,
     FloeTracker,
     LogLogQuadraticTimeDistanceFunction,
     MinimumWeightMatchingFunction,
@@ -524,10 +516,10 @@ end
         tol_area_fraction=0.05,
     )
 
-Sequentially compare the images in `labeled_imgs` using the `compare_objects` 
-function. Use the area-weighted average of object probabilities within clusters of 
-mutually overlapping objects to select objects to keep--winner take all. Returns a
-single labeled image.
+Sequentially compare the images in `labeled_imgs` using `objectwise_comparison`.
+Use the area-weighted average of object probabilities within clusters of mutually
+overlapping objects to select objects to keep--winner take all. Returns a single
+labeled image.
 """
 function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     properties=[:label, :area, :perimeter, :bbox,
@@ -580,9 +572,6 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         if nrow(df_comp) > 0
 
             # Identify clusters of mutually overlapping objects
-            
-            n0 = 0
-            n1 = 1
             while true
                 previous_clusters = copy(df_comp[:, :cluster])
                 transform!(groupby(df_comp, :label1), [:cluster] => (r -> minimum(r)) => :cluster)
