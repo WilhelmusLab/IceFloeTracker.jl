@@ -302,4 +302,3 @@ function fill_internal_holes!(labels;
         view(labels, boxes[label])[holes] .= label
     end
 end
-
