@@ -12,8 +12,6 @@ import Images:
 
 import ..Morphology: strel_disk
 
-abstract type FloeSplittingAlgorithm end
-
 """
     dist_morph_split(
         binary_floes::BitMatrix;
@@ -40,7 +38,7 @@ After traversing the pyramid, relabel matrix, and remove any objects smaller tha
 
 """
 function dist_morph_split(
-    binary_floes;
+    binary_floes::AbstractMatrix{<:Union{Bool,Gray{Bool}}};
     min_floe_size::Int64=64,
     max_hole_fill::Int64=2000,
     max_depth::Int64=25,
@@ -101,8 +99,7 @@ function dist_morph_split(
         end
     end
     remove_small_segments!(final_labels, min_floe_size)
-
-    # check fraction of segment containing original data -- imfill can mess things up
+    fill_internal_holes!(final_labels)
     return label_components(final_labels)
 end
 

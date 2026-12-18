@@ -15,8 +15,7 @@ module TGRS2026
 using Images
 using DataFrames
 import Dates: Day
-import Peaks: findmaxima
-import StatsBase: kurtosis, skewness, mean, std
+import StatsBase: mean
 
 import ..Filtering:
     ContrastLimitedAdaptiveHistogramEqualization,
@@ -38,25 +37,18 @@ import ..Preprocessing:
 import ..Segmentation:
     objectwise_comparison,
     dist_morph_split,
-    expand_labels,
     ExternalBoundary,
-    kmeans_segmentation,
     kmeans_binarization,
     IceDetectionBrightnessMidpoint,
-    IceDetectionBrightnessPeaksMODIS721,
     PolygonConvexArea,
     regionprops_table,
     remove_small_segments!,
-    remove_large_segments!,
-    segment_mean_map,
-    stitch_clusters,
     view_seg,
     view_seg_random
 
 import ..Tracking:
     ChainedFilterFunction,
     DistanceThresholdFilter,
-    euclidean_distance,
     FloeTracker,
     LogLogQuadraticTimeDistanceFunction,
     MinimumWeightMatchingFunction,
@@ -65,9 +57,10 @@ import ..Tracking:
     ShapeDifferenceThresholdFilter,
     PsiSCorrelationThresholdFilter
 
-import ..Pipeline: IceFloeSegmentationAlgorithm
+import ..Pipeline: 
+    IceFloeSegmentationAlgorithm,
+    IceFloePreprocessingAlgorithm
 
-abstract type IceFloePreprocessingAlgorithm end
 abstract type IceFloeClassificationAlgorithm end
 
 """
@@ -193,7 +186,8 @@ function (c::IceFloeClassificationAlgorithm)(false_color_image, land_mask)::Matr
     classified_image[water .> 0] .= c.key["water"] # then apply the explicit masks
     classified_image[bright_ice .> 0] .= c.key["bright_ice"]
     classified_image[clouds .> 0] .= c.key["cloud"]
-
+    classified_image[land_mask .> 0] .= c.key["land"]
+    
     return classified_image
 end
 
@@ -278,7 +272,7 @@ function (s::Segment)(
     coastal_buffer_mask = reinterpret(Bool, coastal_buffer_mask)
     landmask = reinterpret(Bool, landmask)
 
-    # n, m = size(truecolor_image) TODO: warn if the tile size ends up smaller than 400 px
+    #TODO: warn if the tile size ends up smaller than 400 px
     tiles = get_tiles(truecolor; s.tile_settings...)
 
     @info "Preprocess"
@@ -327,19 +321,28 @@ function (s::Segment)(
     # Return the original truecolor image, segmented
     segments_tc = SegmentedImage(truecolor_image, final_floes)
     segments_fc = SegmentedImage(falsecolor_image, final_floes)
+    
 
     if !isnothing(intermediate_results_callback)
-        colorview_random = view_seg_random(segments_tc)
+        colorview_random = n0f8.(view_seg_random(segments_tc))
         segment_mean_truecolor = n0f8.(view_seg(segments_tc))
         segment_mean_falsecolor = n0f8.(view_seg(segments_fc))
+        classified = colorize_classification(classified_image;
+            color_map=Dict(
+                 classifier.key["land"] => RGB(0),
+                 classifier.key["water"] => RGB(0.018, 0.49, 0.64),
+                 classifier.key["dark_ice"] => RGB(0.278, 0.654, 0.82),
+                 classifier.key["bright_ice"] => RGB(1),
+                 classifier.key["cloud"] => RGB(0.84, 0.73, 0.94),
+             ))
         intermediate_results_callback(;
             truecolor,
             falsecolor,
             coastal_buffer_mask = Gray.(masks["coastal_buffer_mask"]),
             cloud_mask = Gray.(masks["cloud"]),
             ice_mask = Gray.(masks["bright_ice"]),
-            preprocessed = preproc_gray,
-            classified = n0f8.(colorize_classification(classified_image)),
+            preprocessed = n0f8.(preproc_gray),
+            classified = n0f8.(classified),
             kmeans_binarized = kmeans_binarized_image .> 0,
             adaptive_binarized = adaptive_binarized_image .> 0,
             final_floes = colorview_random,
@@ -409,6 +412,10 @@ function extended_regionprops_table(
 
     # Return empty dataframe if no floes in image
     if nrow(props_df) == 0
+         props_df[!, :length_scale] = Float64[]
+         for k in keys(masks)
+             props_df[!, Symbol(k, "_fraction")] = Float64[]
+         end
          props_df[!, :probability] = Float64[]
          return props_df
      end
@@ -502,6 +509,7 @@ function clean_binary_floes(
 
     # 4. Use morphological closing to further limit openings
     filled .= closing(filled, erosion_strel)
+    filled .= filled .&& (masks["dark_ice"] .|| masks["bright_ice"] .|| masks["cloud"])
 
     # 5. Set any of these filled pixels to 1 in the output image.
     out[filled .> 0] .= 1
@@ -523,10 +531,10 @@ end
         tol_area_fraction=0.05,
     )
 
-Sequentially compare the images in `labeled_imgs` using the `compare_objects` 
-function. Use the area-weighted average of object probabilities within clusters of 
-mutually overlapping objects to select objects to keep--winner take all. Returns a
-single labeled image.
+Sequentially compare the images in `labeled_imgs` using `objectwise_comparison`.
+Use the area-weighted average of object probabilities within clusters of mutually
+overlapping objects to select objects to keep--winner take all. Returns a single
+labeled image.
 """
 function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     properties=[:label, :area, :perimeter, :bbox,
@@ -540,8 +548,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     minimum_probability=0.01,
 )
     n = length(labeled_imgs)
-    (n == 1) && return (labeled_imgs[1])
-
+    
     # Initialize with the first image
     init_img = copy(labeled_imgs[1])
     init_indices = component_indices(init_img)
@@ -580,14 +587,11 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         if nrow(df_comp) > 0
 
             # Identify clusters of mutually overlapping objects
-            
-            n0 = 0
-            n1 = 1
-            while n0 != n1
-                n0 = length(unique(df_comp[:, :cluster]))
+            while true
+                previous_clusters = copy(df_comp[:, :cluster])
                 transform!(groupby(df_comp, :label1), [:cluster] => (r -> minimum(r)) => :cluster)
                 transform!(groupby(df_comp, :label2), [:cluster] => (r -> minimum(r)) => :cluster)
-                n1 = length(unique(df_comp[:, :cluster]))
+                (df_comp[:, :cluster] == previous_clusters) && break
             end
 
             # Compute area-weighted probability within clusters
@@ -625,9 +629,21 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
                     init_img, falsecolor_image, masks
                 )
             end
+        else
+            _merge_arrays!(init_img, init_indices, comp_indices, Int64[], df2.label)
+            remove_small_segments!(init_img, minimum_floe_size)
+            init_img .= label_components(init_img)
+            init_indices = component_indices(init_img)
+            if i < n
+                df1 = extended_regionprops_table(
+                     init_img, falsecolor_image, masks; properties=properties
+                )
+            end
         end
     end
 
+    init_img .= label_components(init_img)
+    remove_small_segments!(init_img, minimum_floe_size)
     init_img .= label_components(init_img)
     return init_img
 end
@@ -784,5 +800,4 @@ function Track(;
         filter_function, matching_function, minimum_area, maximum_area, maximum_time_step
     )
 end
-
 end
