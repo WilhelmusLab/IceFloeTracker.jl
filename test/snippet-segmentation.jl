@@ -34,7 +34,6 @@
             push!(results, results_row)
         end
         results_df = DataFrame(results)
-        @info results_df
         return results_df
     end
 
