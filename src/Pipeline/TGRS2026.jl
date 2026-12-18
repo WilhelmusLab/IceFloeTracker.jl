@@ -43,6 +43,7 @@ import ..Segmentation:
     PolygonConvexArea,
     regionprops_table,
     remove_small_segments!,
+    remove_large_segments!,
     view_seg,
     view_seg_random
 
@@ -147,10 +148,10 @@ end
 # Q: Is using both Band 1 and Band 2 necessary? 
 """
    Classify(
-        bright_ice_band_1_minimum=0.6
-        cloud_band_2_minimum=0.2
-        cloud_band_7_minimum=0.2
-        water_band_1_maximum=0.2
+        bright_ice_band_1_minimum=0.681
+        cloud_band_2_minimum=0.147
+        cloud_band_7_minimum=0.254
+        water_band_1_maximum=0.106
         key=Dict("land"=>0, "water"=>1, "dark_ice"=>2, "bright_ice"=>3, "cloud"=>4)
         cloud_mask_algorithm=Watkins2026CloudMask(band_2_threshold=cloud_band_2_minimum, band_7_threshold=cloud_band_7_minimum)
         ice_mask_algorithm=IceDetectionBrightnessMidpoint(; minimum_reflectance=bright_ice_band_1_minimum)
@@ -158,11 +159,16 @@ end
     Classify()(false_color_image, land_mask)
 
 Classifies an image into land, water, ice, and cloud using the Watkins2026 cloud mask
-and the IceDetectionBrightnessMidpoint algorithm. The parameter τ₁ is the brightness 
-minimum for the ice detection algorithm, while the τ₂ and τ₇ parameters are used in the 
-cloud mask algorithm. The `key` specifies the integers used to encode the classification
-for the returned label map. `cloud_mask_algorithm` and `ice_mask_algorithm` should be functions
-accepting MODIS false color and Band 1 grayscale reflectance, respectively.
+and the IceDetectionBrightnessMidpoint algorithm.
+
+Inputs
+- `bright_ice_band_1_minimum`: Reflectance minimum passed to the default ice mask algortihm
+- `cloud_band_2_minimum`: Passed to cloud mask algorithm
+- `cloud_band_7_minimum`: Passed to cloud mask algorithm
+- `water_band_1_maximum`: Threshold to divide ocean pixels into water and ice categories.
+- `key`: Specifies the integers used to encode the classification for the returned label map.
+- `cloud_mask_algorithm`: Function mapping a falsecolor image to a cloud mask
+- `ice_mask_algorithm`: Function mapping a grayscale image to an ice mask
 
 """
 @kwdef struct Classify <: IceFloeClassificationAlgorithm
@@ -198,34 +204,44 @@ end
         min_ocean_pixel_count = 5000
         preprocessing_algorithm = TGRS2026.Preprocess()
         classification_algorithm = TGRS2026.Classify()
-        floe_splitting_params = [
-            (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_diamond((3, 3))),
-            (max_hole_fill=1500, max_depth=15, max_depth_ratio=0.7, max_expand=2, opening_strel=strel_box((3, 3))),
-        ]
+        kmeans_binarization_params = (k=4, maxiter=50, random_seed=19),
+        adaptive_binarization_params = (window_size=399, percentage=0),
+        binary_cleanup_params = (erosion_strel=strel_box((3, 3)), init_max_fill=50, conditional_max_fill=100),
+        floe_splitting_params = (
+            max_hole_fill=500, 
+            max_depth=15, 
+            max_depth_ratio=0.5, 
+            max_expand=2, 
+            opening_strel=strel_box((3, 3))
+        ),
         floe_merging_params = (
             minimum_floe_size=64,
-            maximum_floe_size=90e3,
-            tol_area_fraction=0.05,
-            comp_properties=[
-                :label, :area, :row_centroid, :col_centroid,
-                :max_col, :max_row, :min_col, :min_row, :probability
-            ],
-            minimum_probability=0,
+            maximum_floe_size=50e4,
+            tol_area_fraction=0.01,
+            max_coast_mask_overlap=50,
+            minimum_probability=0.01,
         )
     )
 
 Function to identify pixel types and detect ice floes from MODIS true color and false color imagery.
-The coastal buffer mask is used to identify potential landfast ice segments. 
+Uses k-means and adaptive threshold binarization to generate binary floe masks, then applies the 
+@ref[`dist_morph_split`] algorithm to separate floes. A single set of floes is derived from the two candidate
+sets using a probability-based sequential merge algorithm. The coastal buffer mask is used to identify 
+and remove likely landfast ice segments. Returns a `SegmentedImage` of the true color image.
 
+Inputs
 - `coastal_buffer_structuring_element`: Structuring element to dilate the coast mask. Used to identify landfast ice.
-- `tile_settings`: Named tuple with empty first argument to provide keywords. Default is (; rblocks=1, cblocks=1)  
+- `tile_settings`: Keyword arguments for `get_tiles`.
 - `min_ocean_pixel_count`: Minimum number of non-land pixels to run the algorithm on a tile.
 - `preprocessing_algorithm`: Algorithm to generate the grayscale image to send to the binarization stage.
-- `classification_algorithm`: Algorithm to identify land, ice, water, and clouds
-- `floe_splitting_algorithm`: Currently only tested with the dist morph split algorithm. The function will apply the 
-    splitting algorithm for each set of parameters supplied in the next argument.
-- `floe_splitting_params`: List of named tuples with parameters for the `floe_splitting_algorithm`.
-- `floe_merging_params`: List of parameters for the floe filtering and merging function.
+    It is called as `preprocessing_algorithm(truecolor, landmask, tiles)`.
+- `classification_algorithm`: Algorithm to identify land, water, dark ice, bright ice, and clouds.
+- `kmeans_binarization_params`: Keyword arguments for `kmeans_binarization`.
+- `adaptive_binarization_params`: Keyword arguments for `AdaptiveThreshold`.
+- `binary_cleanup_params`: Keyword arguments for `clean_binary_floes`, applied to both binarized images.
+- `floe_splitting_params`: Keyword arguments for `dist_morph_split`, applied to both binarized images.
+- `floe_merging_params`: Keyword arguments for `sequential_merge_floes`.
+- `intermediate_results_callback`: Optional function called with keyword arguments holding the intermediate images.
 
 """ 
 @kwdef struct Segment <: IceFloeSegmentationAlgorithm # TODO: Add type-stabilization for inputs
@@ -249,7 +265,7 @@ The coastal buffer mask is used to identify potential landfast ice segments.
         maximum_floe_size=50e4,
         tol_area_fraction=0.01,
         max_coast_mask_overlap=50,
-        minimum_probability=-1,
+        minimum_probability=0.01,
     )
 end
 
@@ -523,24 +539,20 @@ function clean_binary_floes(
 end
 
 """
-    sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
-        comp_properties=[
-            :label, :area, :row_centroid, :col_centroid,
-            :max_col, :max_row, :min_col, :min_row, :probability
-        ],
-        tol_area_fraction=0.05,
+    sequential_merge_floes(
+        labeled_imgs, falsecolor_image, masks;
+        minimum_floe_size=100,
+        maximum_floe_size=50e4,
+        max_coast_mask_overlap=50,
+        tol_area_fraction=0.01,
+        minimum_probability=0.01,
     )
-
 Sequentially compare the images in `labeled_imgs` using `objectwise_comparison`.
 Use the area-weighted average of object probabilities within clusters of mutually
 overlapping objects to select objects to keep--winner take all. Returns a single
 labeled image.
 """
 function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
-    properties=[:label, :area, :perimeter, :bbox,
-        :centroid, :convex_area, :major_axis_length,
-        :minor_axis_length, :orientation,
-        :circularity, :solidity],
     minimum_floe_size=100,
     maximum_floe_size=50e4,
     max_coast_mask_overlap=50,
@@ -548,14 +560,15 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     minimum_probability=0.01,
 )
     n = length(labeled_imgs)
-    
+    labeled_imgs = copy(labeled_imgs)
+    remove_small_segments!.(labeled_imgs, [minimum_floe_size])
+    remove_large_segments!.(labeled_imgs, [maximum_floe_size])
+
     # Initialize with the first image
-    init_img = copy(labeled_imgs[1])
-    init_indices = component_indices(init_img)
-    
+    init_img = labeled_imgs[1]
+    init_indices = component_indices(init_img) 
     df1 = extended_regionprops_table(
-        init_img, falsecolor_image, masks;
-        properties=properties,
+        init_img, falsecolor_image, masks
     )
 
     drop_segments(a, r, c) = (r < minimum_probability) || 
@@ -564,7 +577,6 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     remove_labels = subset(df1, [:area, :probability, :coastal_buffer_mask_fraction] => ByRow(drop_segments)).label
     _remove_labels!(init_img, init_indices, remove_labels)
     subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
-    
 
     for i in 2:n
         comp_img = copy(labeled_imgs[i])
@@ -585,7 +597,6 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         df_comp[:, :cluster] .= df_comp[:, :label1]
        
         if nrow(df_comp) > 0
-
             # Identify clusters of mutually overlapping objects
             while true
                 previous_clusters = copy(df_comp[:, :cluster])
@@ -642,6 +653,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
         end
     end
 
+    # Cleanup: merging floes can produce isolated pixels where boundaries collide.
     init_img .= label_components(init_img)
     remove_small_segments!(init_img, minimum_floe_size)
     init_img .= label_components(init_img)
