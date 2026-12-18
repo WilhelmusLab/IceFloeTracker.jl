@@ -560,12 +560,12 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     minimum_probability=0.01,
 )
     n = length(labeled_imgs)
-    labeled_imgs = copy(labeled_imgs)
-    remove_small_segments!.(labeled_imgs, [minimum_floe_size])
-    remove_large_segments!.(labeled_imgs, [maximum_floe_size])
+    imgs = copy.(labeled_imgs)
+    remove_small_segments!.(imgs, [minimum_floe_size])
+    remove_large_segments!.(imgs, [maximum_floe_size])
 
     # Initialize with the first image
-    init_img = labeled_imgs[1]
+    init_img = imgs[1]
     init_indices = component_indices(init_img) 
     df1 = extended_regionprops_table(
         init_img, falsecolor_image, masks
@@ -579,7 +579,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
     subset!(df1, :label => ByRow(l -> l ∉ remove_labels))
 
     for i in 2:n
-        comp_img = copy(labeled_imgs[i])
+        comp_img = imgs[i]
         comp_indices = component_indices(comp_img)
 
         df2 = extended_regionprops_table(
@@ -636,9 +636,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
                 remove_small_segments!(init_img, minimum_floe_size)
                 init_img .= label_components(init_img)
                 init_indices = component_indices(init_img)
-                df1 = extended_regionprops_table(
-                    init_img, falsecolor_image, masks
-                )
+                df1 = extended_regionprops_table(init_img, falsecolor_image, masks)
             end
         else
             _merge_arrays!(init_img, init_indices, comp_indices, Int64[], df2.label)
@@ -646,9 +644,7 @@ function sequential_merge_floes(labeled_imgs, falsecolor_image, masks;
             init_img .= label_components(init_img)
             init_indices = component_indices(init_img)
             if i < n
-                df1 = extended_regionprops_table(
-                     init_img, falsecolor_image, masks; properties=properties
-                )
+                df1 = extended_regionprops_table(init_img, falsecolor_image, masks)
             end
         end
     end
