@@ -199,7 +199,6 @@ modis_truecolor(case::Case) = modis_truecolor_path(case) |> load
 
 function wkt(case::Case)
     path = modis_truecolor_path(case)
-    isnothing(path) && return nothing
     return path |> readraster |> getproj
 end
 

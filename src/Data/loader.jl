@@ -2,7 +2,8 @@ export AbstractLoader, GitHubLoader
 
 abstract type AbstractLoader end
 
-import Downloads: RequestError, download
+import Downloads: download
+import Base.Filesystem: rename
 
 @kwdef struct GitHubLoader <: AbstractLoader
     url::AbstractString
@@ -19,18 +20,13 @@ end
 
 function _get_file(file_url::AbstractString, file_path::AbstractString)::AbstractString
     @debug "looking for file at $(file_path). File exists: $(isfile(file_path))"
-    if !isfile(file_path)
-        try
-            mkpath(dirname(file_path))
-            download(file_url, file_path)
-        catch e
-            if isa(e, RequestError)
-                @debug "nothing at $(file_url)"
-                return nothing
-            else
-                rethrow(e)
-            end
-        end
-    end
+    isfile(file_path) && return file_path
+    mkpath(dirname(file_path))
+    # Download under a temporary name in the same directory, then rename, so the cache
+    # path only ever holds a complete file. rename replaces a file another process just
+    # wrote, and refuses to replace a directory.
+    partial_path = tempname(dirname(file_path))
+    download(file_url, partial_path)
+    rename(partial_path, file_path)
     return file_path
 end

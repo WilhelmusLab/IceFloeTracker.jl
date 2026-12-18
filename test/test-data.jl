@@ -47,3 +47,37 @@
         end
     end
 end
+
+@testitem "GitHubLoader cache" begin
+    import IceFloeTracker.Data: _get_file
+    import Downloads: RequestError
+
+    source_dir = mktempdir()
+    cache_dir = mktempdir()
+    source = joinpath(source_dir, "present.txt")
+    write(source, "floe data")
+    source_url = "file://" * source
+    missing_url = "file://" * joinpath(source_dir, "missing.txt")
+
+    @testset "missing source" begin
+        target = joinpath(cache_dir, "missing", "file.txt")
+        @test_throws RequestError _get_file(missing_url, target)
+        @test !isfile(target)
+        @test isempty(readdir(dirname(target)))
+    end
+
+    @testset "download into the cache" begin
+        target = joinpath(cache_dir, "present", "file.txt")
+        @test _get_file(source_url, target) == target
+        @test read(target, String) == "floe data"
+        @test readdir(dirname(target)) == ["file.txt"]
+    end
+
+    @testset "cached file is returned without downloading" begin
+        target = joinpath(cache_dir, "cached", "file.txt")
+        mkpath(dirname(target))
+        write(target, "cached data")
+        @test _get_file(missing_url, target) == target
+        @test read(target, String) == "cached data"
+    end
+end
