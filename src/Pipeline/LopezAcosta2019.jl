@@ -722,7 +722,7 @@ function reconstruct_and_mask(
         dilate, reconst_gray, complement.(reconst_gray), complement.(grayscale_img)
     )
 
-    apply_landmask!(reconst_gray, ice_mask .== 0)
+    reconst_gray[.!ice_mask] .= 0
     return reconst_gray
 end
 

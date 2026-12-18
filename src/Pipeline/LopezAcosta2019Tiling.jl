@@ -157,7 +157,7 @@ function (p::Segment)(
     begin
         @debug "Step 3: Tiled adaptive histogram equalization"
         clouds_red = to_uint8(float64.(red.(ref_img_cloudmasked) .* 255))
-        clouds_red[coastal_buffer_mask] .= 0
+        apply_landmask!(clouds_red, coastal_buffer_mask)
 
         rgbchannels = conditional_histeq(
             true_color_image, clouds_red, tiles; adapthisteq_params...
@@ -180,7 +180,7 @@ function (p::Segment)(
         equalized_gray_sharpened_reconstructed = reconstruct(
             sharpened, structuring_elements.se_disk1, "dilation", true
         )
-        equalized_gray_sharpened_reconstructed[coastal_buffer_mask] .= 0
+        apply_landmask!(equalized_gray_sharpened_reconstructed, coastal_buffer_mask)
     end
 
     # TODO: Steps 6 and 7 can be done in parallel as they are independent
