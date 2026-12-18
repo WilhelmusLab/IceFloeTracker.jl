@@ -84,6 +84,22 @@ for (lo, hi) in ((100, 300), (300, 1000), (1000, 5000), (5000, typemax(Int)))
 end
 
 # =============================================================================
+# Coastal buffer
+# =============================================================================
+
+SUITE["landmask"] = BenchmarkGroup()
+
+# 400 x 750 crop of the landmask test scene, 22% land, dilated by the 99 x 99 octagon that
+# LopezAcosta2019 uses for its coastal buffer.
+const LANDMASK_FILE = pkgdir(IceFloeTracker, "test", "test_inputs", "landmask.tiff")
+const LAND = binarize_mask(load(LANDMASK_FILE))[401:800, 1:750]
+const LANDMASK_SE = make_landmask_se()
+
+SUITE["landmask"]["create_coastal_buffer_mask"] = @benchmarkable create_coastal_buffer_mask(
+    $LAND, $LANDMASK_SE
+)
+
+# =============================================================================
 # Watershed
 # =============================================================================
 
