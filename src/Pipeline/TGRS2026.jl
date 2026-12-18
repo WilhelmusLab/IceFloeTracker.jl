@@ -352,13 +352,25 @@ function (s::Segment)(
 end
 
 """
-    extended_regionprops_table()
+    extended_regionprops_table(
+        img_indexmap,
+        falsecolor_image,
+        masks;
+        boundary_radius=15,
+        properties=[
+            :label, :area, :perimeter, :bbox,
+            :centroid, :convex_area, :major_axis_length,
+            :minor_axis_length, :orientation,
+            :circularity, :solidity],
+        probability_function=LogisticRegressionFilter,
+        convex_area_algorithm=PolygonConvexArea(),
+    )
 
 Calls @ref[`regionprops_table`] with the provided `properties` list. Then, adds information on
 floe-average overlap with the provided `masks` (expects Dict with mask name => binary mask), 
-band-average reflectance from the falsecolor image, and band 1 boundary contrast. Finally, uses
+band-average reflectances from the falsecolor image, and band-average boundary contrast. Finally, uses
 a provided probability function to add a `probability` column indicating the likelihood the object
-is an ice floe. Pixel scale should be in kilometers.
+is an ice floe.
 
 """
 function extended_regionprops_table(
@@ -407,6 +419,9 @@ function extended_regionprops_table(
     transform!(props_df, :solidity => ByRow(x -> minimum([x, 1])) => :solidity)
     transform!(props_df, :circularity => ByRow(x -> minimum([x, 1])) => :circularity)
 
+    # Add eccentricity
+    transform!(props_df, [:major_axis_length, :minor_axis_length] => ByRow((a,b) -> sqrt(a^2 - b^2) ./ a) => :eccentricity)
+
     # Get the average area coverage for each of the masks
     mask_mean(r, mask) = mean(mask[indices[r]])
     for k in keys(masks)
@@ -421,27 +436,27 @@ end
 
 """LogisticRegressionFilter(df;
     coefs = Dict(
-        "intercept"           => -97.1879,
-        "length_scale"        => 0.1267,
-        "solidity"            => 91.164,
-        "b1_mean_reflectance" => 7.354,
-        "b7_mean_reflectance" => -1.517,
-        "b1_mean_boundary_contrast" => 2.239,
+        "intercept"           => -24.2176,
+        "b1_mean_reflectance" => 14.7871,
+        "b1_mean_boundary_contrast" => 12.7095,
+        "b7_mean_boundary_contrast" => -10.1608,
+        "solidity"            => 12.8616,
+        "eccentricity"        => -2.6240,
         )
     )
 
 Apply the logistic regression function with the provided set of coefficients. Returns a vector
-with probabilities. Currently, length scale is defined as the square root of the area *in pixels*.
+with probabilities. 
 
 """
 function LogisticRegressionFilter(df;
     coefs=Dict(
-        "intercept" => -97.1879,
-        "length_scale" => 0.1267,
-        "solidity" => 91.164,
-        "b1_mean_reflectance" => 7.354,
-        "b7_mean_reflectance" => -1.517,
-        "b1_mean_boundary_contrast" => 2.239,
+        "intercept"           => -24.2176,
+        "b1_mean_reflectance" => 14.7871,
+        "b1_mean_boundary_contrast" => 12.7095,
+        "b7_mean_boundary_contrast" => -10.1608,
+        "solidity"            => 12.8616,
+        "eccentricity"        => -2.6240,
     )
 )
     colnames = [x for x in keys(coefs)]

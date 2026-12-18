@@ -168,7 +168,7 @@ end
         output_directory="./test_outputs/",
     )
 
-    @test 0.3 ≈ labeled_fraction atol = 0.1
+    @test 0.4 ≈ labeled_fraction atol = 0.1
     @test 0.34 ≤ round(recall; digits=2)
     @test 0.74 ≤ round(precision; digits=2)
     @test 0.49 ≤ round(F_score; digits=2)
